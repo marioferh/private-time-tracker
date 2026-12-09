@@ -296,11 +296,21 @@ function setSaveStatus(msg){
 
 async function api(path,opts){
  const o=opts||{};
- const res=await fetch(path,{
-  credentials:"same-origin",
-  ...o,
-  headers:{"Content-Type":"application/json",...(o.headers||{})}
- });
+ const method=(o.method||"GET").toUpperCase();
+ const headers={...(o.headers||{})};
+ if(method!=="GET"&&method!=="HEAD"&&!headers["Content-Type"]) headers["Content-Type"]="application/json";
+ let res;
+ try{
+  res=await fetch(path,{
+   credentials:"same-origin",
+   ...o,
+   headers
+  });
+ }catch(err){
+  const e=new Error("Network error: "+(err&&err.message?err.message:"fetch failed"));
+  e.cause=err;
+  throw e;
+ }
  if(res.status===401){
   showLogin();
   const err=new Error("Unauthorized");
@@ -308,14 +318,18 @@ async function api(path,opts){
   throw err;
  }
  if(!res.ok){
-  let msg="Request failed";
+  let msg="HTTP "+res.status;
   try{const j=await res.json();if(j.error)msg=j.error}catch(_){}
   const err=new Error(msg);
   err.status=res.status;
   throw err;
  }
  if(res.status===204)return null;
- return res.json();
+ try{
+  return await res.json();
+ }catch(err){
+  throw new Error("Invalid JSON from "+path);
+ }
 }
 
 function normalizeDb(x){
@@ -1939,7 +1953,7 @@ async function start(){
   if(s.authenticated) await bootApp();
   else showLogin();
  }catch(err){
-  showLogin("Cannot reach the server.");
+  showLogin("Cannot reach the server"+(err&&err.message?": "+err.message:"."));
  }
 }
 
