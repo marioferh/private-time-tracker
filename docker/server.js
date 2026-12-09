@@ -33,6 +33,8 @@ function defaultDb() {
       read: DEFAULT_SUBCATEGORIES.read.slice(),
       TV: DEFAULT_SUBCATEGORIES.TV.slice(),
     },
+    holidays: [],
+    hiddenTags: {},
   };
 }
 

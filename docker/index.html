@@ -356,7 +356,21 @@ async function flushSave(){
  saveInFlight=true;
  setSaveStatus("Saving…");
  try{
-  await api("/api/data",{method:"PUT",body:JSON.stringify(db)});
+  ensureHolidays();
+  ensureHiddenTags();
+  const saved=await api("/api/data",{method:"PUT",body:JSON.stringify(db)});
+  if(saved&&typeof saved==="object"){
+   if(Array.isArray(db.holidays)&&db.holidays.length){
+    if(!Array.isArray(saved.holidays)){
+     throw new Error("Server did not persist holidays. Update server.js and rebuild.");
+    }
+    db.holidays=saved.holidays.slice();
+   }else if(Array.isArray(saved.holidays)){
+    db.holidays=saved.holidays.slice();
+   }
+   if(saved.hiddenTags&&typeof saved.hiddenTags==="object") db.hiddenTags=saved.hiddenTags;
+  }
+  ensureHolidays();
   setSaveStatus("Saved on server. Export is an optional local backup.");
  }catch(err){
   if(err.status!==401){
@@ -374,6 +388,11 @@ function save(){
  setSaveStatus("Saving…");
  clearTimeout(saveTimer);
  saveTimer=setTimeout(()=>{flushSave()},300);
+}
+function saveNow(){
+ if(!ready)return Promise.resolve();
+ clearTimeout(saveTimer);
+ return flushSave();
 }
 
 function defaultColor(i){return PALETTE[i%PALETTE.length]}
@@ -1617,18 +1636,22 @@ $("holToggle").addEventListener("click",()=>{
  $("holToggle").setAttribute("aria-expanded",open?"true":"false");
  $("holChev").textContent=open?"▾":"▸";
 });
-$("addHol").addEventListener("click",()=>{
+$("addHol").addEventListener("click",async()=>{
  const dk=$("holDate").value;
  if(!dk){alert("Choose a date.");return}
  setHoliday(dk,true);
  if(currentPeriod()!=="day"&&dayFilter==="all") dayFilter="weekdays";
- save();renderPeriod();renderHolidays();
+ renderPeriod();renderHolidays();
+ await saveNow();
+ renderHolidays();
 });
-$("toggleHolDay").addEventListener("click",()=>{
+$("toggleHolDay").addEventListener("click",async()=>{
  const dk=dayKey(periodAnchor);
  setHoliday(dk,!isHoliday(periodAnchor));
  if(currentPeriod()!=="day"&&dayFilter==="all") dayFilter="weekdays";
- save();renderPeriod();renderHolidays();
+ renderPeriod();renderHolidays();
+ await saveNow();
+ renderHolidays();
 });
 $("focusEditAll").addEventListener("click",()=>{
  const list=focusedSessionsInPeriod();
@@ -1833,7 +1856,7 @@ document.addEventListener("click",e=>{
  }
  const dhol=e.target.closest(".deleteHol");
  if(dhol){
-   setHoliday(dhol.dataset.day,false);save();renderPeriod();renderHolidays();return;
+   setHoliday(dhol.dataset.day,false);renderPeriod();renderHolidays();saveNow().then(()=>renderHolidays());return;
  }
  const sp=e.target.closest(".sub-pick");
  if(sp&&sp.dataset.sub!=null){
