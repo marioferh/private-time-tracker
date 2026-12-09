@@ -62,9 +62,11 @@ button{font:inherit;border:0;border-radius:13px;padding:11px 14px;min-height:44p
 .sub-item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;font-size:14px}
 .sub-item button{min-height:32px;padding:4px 8px;font-size:12px}
 .pick-grid{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:4px}
-.pick-btn{min-width:calc(33.33% - 8px);flex:1 1 calc(33.33% - 8px);background:#25252e;color:#fff;border:1px solid transparent;font-size:14px;padding:10px 8px}
+.pick-btn{min-width:calc(33.33% - 8px);flex:1 1 calc(33.33% - 8px);background:#25252e;color:#fff;border:1px solid transparent;font-size:14px;padding:10px 8px;position:relative}
 .pick-btn.selected{border-color:var(--accent);background:#2a2540;box-shadow:inset 0 0 0 1px var(--accent)}
 .pick-btn .cat-dot{margin-right:2px}
+.pick-btn .tag-x{position:absolute;top:2px;right:2px;width:22px;height:22px;min-height:0;padding:0;border-radius:8px;font-size:14px;line-height:1;background:transparent;color:var(--muted);font-weight:700}
+.pick-btn .tag-x:hover{color:var(--danger);background:#35171c}
 .pick-label{font-size:12px;color:var(--muted);margin:10px 0 4px;text-align:left}
 .manual-toggle{width:100%;display:flex;justify-content:space-between;align-items:center;background:transparent;color:inherit;padding:0;min-height:0;font-weight:700;font-size:17px;text-align:left}
 .manual-toggle .chev{color:var(--muted);font-weight:500;font-size:14px}
@@ -97,7 +99,7 @@ button{font:inherit;border:0;border-radius:13px;padding:11px 14px;min-height:44p
     <div id="subButtons" class="pick-grid"></div>
   </div>
   <div id="tagRow">
-    <div class="pick-label">Tag (optional)</div>
+    <div class="pick-label">Tag (optional) · × oculta del selector</div>
     <div id="tagButtons" class="pick-grid"></div>
     <input id="sessionTag" list="tagList" placeholder="Otro tag / nombre" maxlength="80" autocomplete="off" style="margin-top:8px">
     <datalist id="tagList"></datalist>
@@ -270,6 +272,7 @@ if(!db.active) db.active=null;
 if(!db.colors||typeof db.colors!=="object") db.colors={};
 if(!db.subcategories||typeof db.subcategories!=="object") db.subcategories={};
 if(!Array.isArray(db.holidays)) db.holidays=[];
+if(!db.hiddenTags||typeof db.hiddenTags!=="object") db.hiddenTags={};
 if(db.categories.length===0) db.categories=DEFAULT.slice();
 
 const $=id=>document.getElementById(id);
@@ -301,6 +304,7 @@ function subsOf(cat){return Array.isArray(db.subcategories[cat])?db.subcategorie
 ensureColors();
 ensureSubcategories();
 ensureHolidays();
+ensureHiddenTags();
 
 (function seedPreviewData(){
  const SEED="ptt_preview_seed_viz_subs_tags_1";
@@ -423,11 +427,40 @@ function recentTags(cat,sub){
  if(db.active) consider(db.active);
  return [...last.entries()].sort((a,b)=>b[1]-a[1]).map(([t])=>t);
 }
+function ensureHiddenTags(){
+ if(!db.hiddenTags||typeof db.hiddenTags!=="object"||Array.isArray(db.hiddenTags)) db.hiddenTags={};
+ Object.keys(db.hiddenTags).forEach(cat=>{
+  if(!Array.isArray(db.hiddenTags[cat])) db.hiddenTags[cat]=[];
+  else db.hiddenTags[cat]=[...new Set(db.hiddenTags[cat].map(t=>String(t).trim()).filter(Boolean))];
+  if(!db.hiddenTags[cat].length) delete db.hiddenTags[cat];
+ });
+}
+function isTagHidden(cat,tag){
+ if(!cat||!tag)return false;
+ ensureHiddenTags();
+ return (db.hiddenTags[cat]||[]).includes(tag);
+}
+function hideTagFromPicker(cat,tag){
+ if(!cat||!tag)return;
+ ensureHiddenTags();
+ if(!db.hiddenTags[cat]) db.hiddenTags[cat]=[];
+ if(!db.hiddenTags[cat].includes(tag)) db.hiddenTags[cat].push(tag);
+}
+function unhideTagFromPicker(cat,tag){
+ if(!cat||!tag)return;
+ ensureHiddenTags();
+ if(!db.hiddenTags[cat])return;
+ db.hiddenTags[cat]=db.hiddenTags[cat].filter(t=>t!==tag);
+ if(!db.hiddenTags[cat].length) delete db.hiddenTags[cat];
+}
+function pickerTags(cat,sub){
+ return recentTags(cat,sub||null).filter(t=>!isTagHidden(cat,t));
+}
 function knownTags(cat,sub){
- return recentTags(cat,sub&&sub.length?sub:null).slice().sort((a,b)=>a.localeCompare(b,LOCALE));
+ return pickerTags(cat,sub&&sub.length?sub:null).slice().sort((a,b)=>a.localeCompare(b,LOCALE));
 }
 function autoPickTag(cat,sub){
- const tags=recentTags(cat,sub||null);
+ const tags=pickerTags(cat,sub||null);
  return tags[0]||"";
 }
 function ensureHolidays(){
@@ -499,7 +532,7 @@ function applySessionMeta(x,meta){
  }
  x.category=meta.category;
  if(meta.subcategory) x.subcategory=meta.subcategory; else delete x.subcategory;
- if(meta.tag) x.tag=meta.tag; else delete x.tag;
+ if(meta.tag){x.tag=meta.tag;unhideTagFromPicker(meta.category,meta.tag)} else delete x.tag;
 }
 function promptSessionEdit(x){
  const meta=promptSessionMeta(x);if(!meta)return null;
@@ -549,11 +582,11 @@ function renderPickers(){
    `<button type="button" class="pick-btn pick-sub${!pickSub?" selected":""}" data-sub=""${lock?" disabled":""}>Any</button>`+
    subs.map(s=>`<button type="button" class="pick-btn pick-sub${pickSub===s?" selected":""}" data-sub="${esc(s)}"${lock?" disabled":""}>${esc(s)}</button>`).join("");
  }else pickSub="";
- const tags=recentTags(pickCat,pickSub||null);
+ const tags=pickerTags(pickCat,pickSub||null);
  const curTag=currentPickTag();
  $("tagButtons").innerHTML=
   `<button type="button" class="pick-btn pick-tag${!curTag?" selected":""}" data-tag=""${lock?" disabled":""}>Ninguno</button>`+
-  tags.map(t=>`<button type="button" class="pick-btn pick-tag${curTag===t?" selected":""}" data-tag="${esc(t)}"${lock?" disabled":""}>${esc(t)}</button>`).join("");
+  tags.map(t=>`<button type="button" class="pick-btn pick-tag${curTag===t?" selected":""}" data-tag="${esc(t)}"${lock?" disabled":""}>${esc(t)}${lock?"":`<span class="tag-x" data-hide-tag="${esc(t)}" title="Ocultar del selector" aria-label="Ocultar ${esc(t)}">×</span>`}</button>`).join("");
  $("tagList").innerHTML=tags.map(t=>`<option value="${esc(t)}"></option>`).join("");
  if(document.activeElement!==$("sessionTag")) $("sessionTag").value=curTag;
  $("sessionTag").disabled=lock;
@@ -1452,6 +1485,7 @@ $("start").addEventListener("click",()=>{
  if(!pickCat){alert("Choose a category.");return}
  const subcategory=subsOf(pickCat).length?pickSub:"";
  const tag=($("sessionTag").value||"").trim()||currentPickTag();
+ if(tag) unhideTagFromPicker(pickCat,tag);
  db.active={category:pickCat,start:Date.now(),pauseMs:0,...(subcategory?{subcategory}:{}),...(tag?{tag}:{})};save();render();
 });
 $("pause").addEventListener("click",()=>{
@@ -1474,7 +1508,7 @@ $("stop").addEventListener("click",()=>{
  if(!Number.isFinite(mins)||mins<=0){alert("Invalid duration.");return}
  const row={category:db.active.category,start:db.active.start,end:db.active.start+Math.round(mins*60000)};
  if(sessionSub(db.active)) row.subcategory=sessionSub(db.active);
- if(sessionTag(db.active)) row.tag=sessionTag(db.active);
+ if(sessionTag(db.active)){row.tag=sessionTag(db.active);unhideTagFromPicker(row.category,row.tag)}
  db.sessions.push(row);
  db.active=null;pickTag=null;save();render();tick();
 });
@@ -1537,7 +1571,7 @@ $("addManual").addEventListener("click",()=>{
  const tag=($("sessionTag").value||"").trim()||currentPickTag();
  const row={category:pickCat,start:start.getTime(),end};
  if(subcategory) row.subcategory=subcategory;
- if(tag) row.tag=tag;
+ if(tag){row.tag=tag;unhideTagFromPicker(pickCat,tag)}
  db.sessions.push(row);
  $("manualMins").value="";
  save();render();
@@ -1657,6 +1691,17 @@ document.addEventListener("click",e=>{
    pickSub=ps.dataset.sub||"";pickTag=null;
    renderPickers();return;
  }
+ const hx=e.target.closest("[data-hide-tag]");
+ if(hx){
+   e.preventDefault();e.stopPropagation();
+   const tag=hx.dataset.hideTag;
+   if(!pickCat||!tag)return;
+   if(!confirm(`¿Ocultar "${tag}" del selector? Los apuntes que ya lo tienen no se borran.`))return;
+   hideTagFromPicker(pickCat,tag);
+   if(pickTag===tag) pickTag="";
+   if(($("sessionTag").value||"").trim()===tag) $("sessionTag").value="";
+   save();renderPickers();return;
+ }
  const pt=e.target.closest(".pick-tag");
  if(pt&&!pt.disabled){
    pickTag=pt.dataset.tag||"";
@@ -1674,6 +1719,8 @@ document.addEventListener("click",e=>{
    db.colors[n]=db.colors[old]||defaultColor(i);
    delete db.colors[old];
    if(Array.isArray(db.subcategories[old])){db.subcategories[n]=db.subcategories[old];delete db.subcategories[old]}
+   ensureHiddenTags();
+   if(db.hiddenTags[old]){db.hiddenTags[n]=db.hiddenTags[old];delete db.hiddenTags[old]}
    db.sessions.forEach(x=>{if(x.category===old)x.category=n});
    if(db.active?.category===old)db.active.category=n;
    if(selectedStatCat===old) selectedStatCat=n;
@@ -1725,6 +1772,8 @@ document.addEventListener("click",e=>{
    }
    delete db.colors[cat];
    delete db.subcategories[cat];
+   ensureHiddenTags();
+   delete db.hiddenTags[cat];
    if(selectedStatCat===cat) clearStatFocus();
    db.categories.splice(i,1);save();render();return;
  }
@@ -1778,8 +1827,8 @@ $("file").addEventListener("change",e=>{
    try{
     const x=JSON.parse(r.result);
     if(!Array.isArray(x.categories)||!Array.isArray(x.sessions))throw new Error();
-    db={categories:x.categories,sessions:x.sessions,active:x.active||null,colors:x.colors&&typeof x.colors==="object"?x.colors:{},subcategories:x.subcategories&&typeof x.subcategories==="object"?x.subcategories:{},holidays:Array.isArray(x.holidays)?x.holidays:[]};
-    ensureColors();ensureSubcategories();ensureHolidays();save();render();alert("Data imported.");
+    db={categories:x.categories,sessions:x.sessions,active:x.active||null,colors:x.colors&&typeof x.colors==="object"?x.colors:{},subcategories:x.subcategories&&typeof x.subcategories==="object"?x.subcategories:{},holidays:Array.isArray(x.holidays)?x.holidays:[],hiddenTags:x.hiddenTags&&typeof x.hiddenTags==="object"?x.hiddenTags:{}};
+    ensureColors();ensureSubcategories();ensureHolidays();ensureHiddenTags();save();render();alert("Data imported.");
    }catch(err){alert("Invalid file.");}
    e.target.value="";
  };
@@ -1787,7 +1836,7 @@ $("file").addEventListener("change",e=>{
 });
 $("wipe").addEventListener("click",()=>{
  if(confirm("Delete all sessions and categories?")){
-   db={categories:DEFAULT.slice(),sessions:[],active:null,colors:{},subcategories:{},holidays:[]};ensureColors();ensureSubcategories();ensureHolidays();save();render();tick();
+   db={categories:DEFAULT.slice(),sessions:[],active:null,colors:{},subcategories:{},holidays:[],hiddenTags:{}};ensureColors();ensureSubcategories();ensureHolidays();ensureHiddenTags();save();render();tick();
  }
 });
 document.addEventListener("keydown",e=>{
