@@ -2,7 +2,7 @@ FROM node:20-alpine
 
 WORKDIR /app
 
-COPY package.json server.js index.html ./
+COPY package.json server.js index.html day-filters.js ./
 
 ENV PORT=3000
 ENV DATA_DIR=/data

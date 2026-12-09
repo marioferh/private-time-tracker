@@ -74,8 +74,8 @@ button{font:inherit;border:0;border-radius:13px;padding:11px 14px;min-height:44p
 .pick-label{font-size:12px;color:var(--muted);margin:10px 0 4px;text-align:left}
 .manual-toggle{width:100%;display:flex;justify-content:space-between;align-items:center;background:transparent;color:inherit;padding:0;min-height:0;font-weight:700;font-size:17px;text-align:left}
 .manual-toggle .chev{color:var(--muted);font-weight:500;font-size:14px}
-#manualBody,#catBody{margin-top:12px}
-#manualBody[hidden],#catBody[hidden]{display:none!important}
+#manualBody,#catBody,#holBody,#focusBulkWrap{margin-top:12px}
+#manualBody[hidden],#catBody[hidden],#holBody[hidden],#focusBulkWrap[hidden]{display:none!important}
 .filter-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
 .filter-chips button{flex:0 0 auto;font-size:12px;padding:7px 10px;min-height:36px;background:#25252e;color:#fff}
 .filter-chips button.active{background:var(--accent)}
@@ -158,6 +158,7 @@ button{font:inherit;border:0;border-radius:13px;padding:11px 14px;min-height:44p
   </div>
   <div class="row" style="margin-bottom:12px">
     <button class="secondary" id="periodToday" type="button" style="flex:1">Go to today</button>
+    <button class="secondary" id="toggleHolDay" type="button" style="flex:1" hidden>Festivo</button>
   </div>
   <div class="filter-chips" id="dayFilterChips" hidden></div>
   <div class="viz-controls">
@@ -183,6 +184,9 @@ button{font:inherit;border:0;border-radius:13px;padding:11px 14px;min-height:44p
     <button class="stat jump" type="button" data-jump="day"><div class="num" id="focusDay">0m</div><div class="label">Day</div></button>
     <button class="stat jump" type="button" data-jump="week"><div class="num" id="focusWeek">0m</div><div class="label">Week</div></button>
     <button class="stat jump" type="button" data-jump="month"><div class="num" id="focusMonth">0m</div><div class="label">Month</div></button>
+  </div>
+  <div id="focusBulkWrap" hidden style="margin-top:10px">
+    <button class="secondary" id="focusEditAll" type="button" style="width:100%">Editar todos</button>
   </div>
   <div id="vizPanel" hidden></div>
   <div id="classicViz">
@@ -234,6 +238,21 @@ button{font:inherit;border:0;border-radius:13px;padding:11px 14px;min-height:44p
 </div>
 
 <div class="card">
+  <button class="manual-toggle" id="holToggle" type="button" aria-expanded="false">
+    <span>Festivos</span>
+    <span class="chev" id="holChev">▸</span>
+  </button>
+  <div id="holBody" hidden>
+    <div class="row">
+      <input id="holDate" type="date" aria-label="Holiday date">
+      <button class="secondary" id="addHol" type="button">Add</button>
+    </div>
+    <div id="holList" style="margin-top:8px"></div>
+    <p class="note" style="margin:8px 0 0">Los filtros Laborables / Finde+festivo / Festivos usan esta lista.</p>
+  </div>
+</div>
+
+<div class="card">
   <div class="section">Data</div>
   <div class="row">
     <button class="secondary" id="export" type="button">Export</button>
@@ -246,6 +265,7 @@ button{font:inherit;border:0;border-radius:13px;padding:11px 14px;min-height:44p
 </div>
 </main>
 
+<script src="day-filters.js"></script>
 <script>
 (function(){
 "use strict";
@@ -255,7 +275,7 @@ const NOSUB="(no subcategory)";
 const NOTITLE="(no title)";
 const PALETTE=["#7c5cff","#3dd68c","#ffb020","#ff5969","#3db9ff","#e879f9","#f472b6","#a3e635","#f97316","#22d3ee"];
 const LOCALE="es-ES";
-let db={categories:DEFAULT.slice(),sessions:[],active:null,colors:{},subcategories:{}};
+let db={categories:DEFAULT.slice(),sessions:[],active:null,colors:{},subcategories:{},holidays:[]};
 let saveTimer=null;
 let saveInFlight=false;
 let saveQueued=false;
@@ -295,14 +315,15 @@ async function api(path,opts){
 
 function normalizeDb(x){
  if(!x||!Array.isArray(x.categories)||!Array.isArray(x.sessions)){
-  return {categories:DEFAULT.slice(),sessions:[],active:null,colors:{},subcategories:{}};
+  return {categories:DEFAULT.slice(),sessions:[],active:null,colors:{},subcategories:{},holidays:[]};
  }
  const out={
   categories:x.categories,
   sessions:x.sessions,
   active:x.active||null,
   colors:x.colors&&typeof x.colors==="object"?x.colors:{},
-  subcategories:x.subcategories&&typeof x.subcategories==="object"?x.subcategories:{}
+  subcategories:x.subcategories&&typeof x.subcategories==="object"?x.subcategories:{},
+  holidays:Array.isArray(x.holidays)?x.holidays:[]
  };
  if(out.categories.length===0) out.categories=DEFAULT.slice();
  return out;
@@ -393,11 +414,16 @@ let vizMode=(()=>{try{return localStorage.getItem(VIZ_KEY)||"classic"}catch(e){r
 if(!["timeline","heatmap","stacked","classic"].includes(vizMode)) vizMode="classic";
 let vizGroupBy=(()=>{try{return localStorage.getItem(VIZ_GROUP_KEY)||"category"}catch(e){return"category"}})();
 if(!["category","subcategory","tag"].includes(vizGroupBy)) vizGroupBy="category";
+const DOW_MODE_KEY="ptt_dow_mode";
+let dowMode=(()=>{try{return localStorage.getItem(DOW_MODE_KEY)||"total"}catch(e){return"total"}})();
+if(!["total","avg"].includes(dowMode)) dowMode="total";
 const DOW_NAMES=["dom","lun","mar","mié","jue","vie","sáb"];
 const DAY_FILTERS=[
  {id:"all",label:"Todos"},
  {id:"weekdays",label:"Laborables"},
  {id:"weekend",label:"Finde"},
+ {id:"weekend_hol",label:"Finde+festivo"},
+ {id:"holidays",label:"Festivos"},
  {id:"1",label:"Lun"},
  {id:"2",label:"Mar"},
  {id:"3",label:"Mié"},
@@ -449,12 +475,22 @@ function autoPickTag(cat,sub){
  const tags=recentTags(cat,sub||null);
  return tags[0]||"";
 }
+function ensureHolidays(){
+ if(!Array.isArray(db.holidays)) db.holidays=[];
+ db.holidays=[...new Set(db.holidays.map(x=>String(x).trim()).filter(k=>/^\d{4}-\d{2}-\d{2}$/.test(k)))].sort();
+}
+function isHoliday(d){
+ return PTTDayFilters.isHoliday(db.holidays,d);
+}
+function setHoliday(dk,on){
+ ensureHolidays();
+ const i=db.holidays.indexOf(dk);
+ if(on&&i<0) db.holidays.push(dk);
+ if(!on&&i>=0) db.holidays.splice(i,1);
+ db.holidays.sort();
+}
 function dayMatchesFilter(d){
- const dow=d.getDay();
- if(dayFilter==="all")return true;
- if(dayFilter==="weekdays")return dow>=1&&dow<=5;
- if(dayFilter==="weekend")return dow===0||dow===6;
- return dow===Number(dayFilter);
+ return PTTDayFilters.dayMatchesFilter(dayFilter,db.holidays,d);
 }
 function renderDayFilterChips(){
  const el=$("dayFilterChips");
@@ -462,6 +498,75 @@ function renderDayFilterChips(){
  el.hidden=period==="day";
  if(el.hidden)return;
  el.innerHTML=DAY_FILTERS.map(f=>`<button type="button" class="${dayFilter===f.id?"active":""}" data-day-filter="${f.id}">${esc(f.label)}</button>`).join("");
+}
+function renderHolidays(){
+ ensureHolidays();
+ const list=$("holList");
+ if(!list)return;
+ list.innerHTML=db.holidays.length?db.holidays.map(dk=>`
+  <div class="sub-item">
+   <span>${esc(new Date(dk+"T12:00:00").toLocaleDateString(LOCALE,{weekday:"short",day:"numeric",month:"short",year:"numeric"}))}</span>
+   <button class="danger deleteHol" data-day="${esc(dk)}" type="button">Remove</button>
+  </div>`).join(""):'<div class="empty" style="padding:4px 0">No holidays yet.</div>';
+ const btn=$("toggleHolDay");
+ if(!btn)return;
+ const period=currentPeriod();
+ btn.hidden=period!=="day";
+ if(period==="day"){
+  const on=isHoliday(periodAnchor);
+  btn.textContent=on?"Quitar festivo":"Marcar festivo";
+  btn.classList.toggle("primary",on);
+  btn.classList.toggle("secondary",!on);
+ }
+}
+function promptSessionMeta(x){
+ const cat=prompt("Category:",x.category);if(cat===null)return null;
+ const n=cat.trim();if(!n){alert("Category required.");return null}
+ let sub=sessionSub(x);
+ const available=subsOf(n);
+ if(available.length){
+  const t=prompt(`Subcategory (${available.join(", ")}), empty for none:`,sub);if(t===null)return null;
+  sub=t.trim();
+  if(sub&&!available.includes(sub)){alert("Unknown subcategory.");return null}
+ }else sub="";
+ let tag=sessionTag(x);
+ {
+  const t=prompt("Tag (optional):",tag);if(t===null)return null;
+  tag=t.trim();
+ }
+ return {category:n,subcategory:sub,tag};
+}
+function applySessionMeta(x,meta){
+ if(!db.categories.includes(meta.category)){
+  db.categories.push(meta.category);
+  db.colors[meta.category]=defaultColor(db.categories.length-1);
+  db.subcategories[meta.category]=[];
+ }
+ x.category=meta.category;
+ if(meta.subcategory) x.subcategory=meta.subcategory; else delete x.subcategory;
+ if(meta.tag) x.tag=meta.tag; else delete x.tag;
+}
+function promptSessionEdit(x){
+ const meta=promptSessionMeta(x);if(!meta)return null;
+ const dateStr=prompt("Date (YYYY-MM-DD):",dayKey(x.start));if(dateStr===null)return null;
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim())){alert("Invalid date.");return null}
+ const startDate=new Date(x.start);
+ const timeStr=prompt("Start time (HH:MM):",`${String(startDate.getHours()).padStart(2,"0")}:${String(startDate.getMinutes()).padStart(2,"0")}`);
+ if(timeStr===null)return null;
+ const tm=timeStr.trim().match(/^(\d{1,2}):(\d{2})$/);
+ if(!tm){alert("Invalid time.");return null}
+ const dur=prompt("Duration in minutes:",String(Math.max(1,Math.round((x.end-x.start)/60000))));
+ if(dur===null)return null;
+ const mins=Number(dur);
+ if(!Number.isFinite(mins)||mins<=0){alert("Invalid duration.");return null}
+ const start=new Date(`${dateStr.trim()}T${String(tm[1]).padStart(2,"0")}:${tm[2]}:00`);
+ if(Number.isNaN(start.getTime())){alert("Invalid date or time.");return null}
+ return {...meta,start:start.getTime(),end:start.getTime()+Math.round(mins*60000)};
+}
+function focusedSessionsInPeriod(){
+ const period=currentPeriod();
+ const ss=sessionsInPeriod(period,periodAnchor);
+ return ss.filter(matchesFocus);
 }
 function selectedPick(){
  return{category:pickCat,subcategory:pickSub,tag:($("sessionTag").value||"").trim()};
@@ -641,6 +746,15 @@ function aggregateByWeekday(sessions,rangeStart,rangeEnd){
  });
  return {map,total};
 }
+function countWeekdaysInRange(rangeStart,rangeEnd){
+ const counts={0:0,1:0,2:0,3:0,4:0,5:0,6:0};
+ for(let d=startOfDay(rangeStart);d<=rangeEnd;d=new Date(d.getFullYear(),d.getMonth(),d.getDate()+1)){
+  if(d.getTime()>Date.now())break;
+  if(!dayMatchesFilter(d))continue;
+  counts[d.getDay()]++;
+ }
+ return counts;
+}
 
 function sessionsInPeriod(period,anchor){
  const {start,end}=periodBounds(period,anchor);
@@ -809,11 +923,17 @@ function renderCategories(){
 }
 
 function renderFocusStats(focus){
- const all=$("periodStatsAll"),box=$("periodStatsFocus");
+ const all=$("periodStatsAll"),box=$("periodStatsFocus"),bulk=$("focusBulkWrap");
  if(!focus){
-  all.hidden=false;box.hidden=true;return;
+  all.hidden=false;box.hidden=true;if(bulk)bulk.hidden=true;return;
  }
  all.hidden=true;box.hidden=false;
+ if(bulk){
+  const n=focusedSessionsInPeriod().length;
+  bulk.hidden=false;
+  $("focusEditAll").textContent=n?`Editar todos (${n})`:"Editar todos";
+  $("focusEditAll").disabled=!n;
+ }
  const col=catColor(focus);
  const opts={sub:selectedStatSub,tag:selectedStatTag};
  const dayT=categorySeconds(focus,"day",periodAnchor,opts);
@@ -1125,6 +1245,7 @@ function renderPeriod(){
  const {start,end,spanDays}=periodBounds(period,periodAnchor);
  $("periodTitle").textContent=periodTitle(period,periodAnchor);
  renderDayFilterChips();
+ renderHolidays();
  const ss=sessionsInPeriod(period,periodAnchor);
  const {map,total}=aggregateByCategory(ss,start,end);
  if(selectedStatCat&&!db.categories.includes(selectedStatCat)) selectedStatCat=null;
@@ -1161,20 +1282,32 @@ function renderPeriod(){
 
   if(period!=="day"){
   const dowAgg=aggregateByWeekday(ssFocus,start,end);
+  const dowCounts=countWeekdaysInRange(start,end);
   const order=[1,2,3,4,5,6,0].filter(d=>dayMatchesFilter(new Date(2024,0,7+d))); // 2024-01-07=Sun
-  const dowEntries=order.map(d=>[String(d),dowAgg.map[d]||0]);
-  const dowTotal=dowEntries.reduce((a,[,t])=>a+t,0);
+  const dowRows=order.map(d=>{
+   const t=dowAgg.map[d]||0;
+   const n=dowCounts[d]||0;
+   const v=dowMode==="avg"?(n?t/n:0):t;
+   return {d,t,n,v};
+  });
+  const dowTotal=dowRows.reduce((a,r)=>a+r.t,0);
   if(dowTotal>0){
    $("periodDowLabel").hidden=false;$("periodDow").hidden=false;
-   $("periodDowLabel").textContent="By day of week"+filterNote;
-   const max=Math.max(...dowEntries.map(e=>e[1]),1);
-   $("periodDow").innerHTML=`<div class="hbar-list">${dowEntries.map(([d,t])=>{
-    const w=Math.max(2,(t/max)*100);
-    const pct=Math.round(t/Math.max(dowTotal,1)*100);
+   $("periodDowLabel").textContent="By day of week"+(dowMode==="avg"?" · media":"")+filterNote;
+   const showSum=dowRows.reduce((a,r)=>a+r.v,0);
+   const max=Math.max(...dowRows.map(r=>r.v),1);
+   $("periodDow").innerHTML=`<div class="filter-chips" style="margin-bottom:8px">
+    <button type="button" class="${dowMode==="total"?"active":""}" data-dow-mode="total">Total</button>
+    <button type="button" class="${dowMode==="avg"?"active":""}" data-dow-mode="avg">Media / día</button>
+   </div>
+   <div class="hbar-list">${dowRows.map(r=>{
+    const w=Math.max(2,(r.v/max)*100);
+    const pct=Math.round(r.v/Math.max(showSum,1)*100);
+    const extra=dowMode==="avg"&&r.n?` <small>· ${r.n}×</small>`:"";
     return `<div class="hbar-row">
-     <span class="cat-name">${esc(DOW_NAMES[Number(d)])}</span>
+     <span class="cat-name">${esc(DOW_NAMES[r.d])}</span>
      <div class="hbar-track"><div class="hbar-fill" style="width:${w}%;background:${esc(focus?catColor(focus):"var(--accent)")}"></div></div>
-     <span class="hbar-val">${short(t)} · ${pct}%</span>
+     <span class="hbar-val">${short(r.v)}${extra} · ${pct}%</span>
     </div>`;
    }).join("")}</div>`;
   }else{
@@ -1310,6 +1443,7 @@ function renderHistory(){
 }
 function render(){
  renderCategories();
+ renderHolidays();
  renderHistory();
 
  if(db.active){
@@ -1407,6 +1541,31 @@ $("catToggle").addEventListener("click",()=>{
  body.hidden=!open;
  $("catToggle").setAttribute("aria-expanded",open?"true":"false");
  $("catChev").textContent=open?"▾":"▸";
+});
+$("holToggle").addEventListener("click",()=>{
+ const body=$("holBody");
+ const open=body.hidden;
+ body.hidden=!open;
+ $("holToggle").setAttribute("aria-expanded",open?"true":"false");
+ $("holChev").textContent=open?"▾":"▸";
+});
+$("addHol").addEventListener("click",()=>{
+ const dk=$("holDate").value;
+ if(!dk){alert("Choose a date.");return}
+ setHoliday(dk,true);save();render();
+});
+$("toggleHolDay").addEventListener("click",()=>{
+ const dk=dayKey(periodAnchor);
+ setHoliday(dk,!isHoliday(periodAnchor));save();render();
+});
+$("focusEditAll").addEventListener("click",()=>{
+ const list=focusedSessionsInPeriod();
+ if(!list.length){alert("No sessions in this focus.");return}
+ const label=[selectedStatCat,selectedStatSub!==null?subLabel(selectedStatSub):"",selectedStatTag!==null?tagLabel(selectedStatTag):""].filter(Boolean).join(" · ");
+ if(!confirm(`¿Editar ${list.length} sesión(es) de ${label}?`))return;
+ const meta=promptSessionMeta(list[0]);if(!meta)return;
+ list.forEach(x=>applySessionMeta(x,meta));
+ save();render();
 });
 $("addManual").addEventListener("click",()=>{
  if(!pickCat){alert("Choose a category.");return}
@@ -1519,6 +1678,12 @@ document.addEventListener("input",e=>{
 });
 
 document.addEventListener("click",e=>{
+ const dm=e.target.closest("[data-dow-mode]");
+ if(dm){
+   dowMode=dm.dataset.dowMode;
+   try{localStorage.setItem(DOW_MODE_KEY,dowMode)}catch(err){}
+   renderPeriod();return;
+ }
  const df=e.target.closest("[data-day-filter]");
  if(df){
    dayFilter=df.dataset.dayFilter;renderPeriod();return;
@@ -1573,12 +1738,17 @@ document.addEventListener("click",e=>{
  const dsub=e.target.closest(".deleteSub");
  if(dsub){
    const cat=dsub.dataset.cat,sub=dsub.dataset.sub;
-   if(db.sessions.some(x=>x.category===cat&&sessionSub(x)===sub)||(db.active&&db.active.category===cat&&sessionSub(db.active)===sub)){
-     alert("Cannot remove a subcategory that has sessions.");return;
-   }
+   const n=db.sessions.filter(x=>x.category===cat&&sessionSub(x)===sub).length+(db.active&&db.active.category===cat&&sessionSub(db.active)===sub?1:0);
+   if(n&&!confirm(`¿Quitar subcategoría "${sub}"? ${n} apunte(s) se quedan en "${cat}" sin subcategoría.`))return;
+   db.sessions.forEach(x=>{if(x.category===cat&&sessionSub(x)===sub) delete x.subcategory});
+   if(db.active&&db.active.category===cat&&sessionSub(db.active)===sub) delete db.active.subcategory;
    db.subcategories[cat]=(db.subcategories[cat]||[]).filter(s=>s!==sub);
    if(selectedStatSub===sub) selectedStatSub=null;
    save();render();return;
+ }
+ const dhol=e.target.closest(".deleteHol");
+ if(dhol){
+   setHoliday(dhol.dataset.day,false);save();render();return;
  }
  const sp=e.target.closest(".sub-pick");
  if(sp&&sp.dataset.sub!=null){
@@ -1606,11 +1776,9 @@ document.addEventListener("click",e=>{
  const es=e.target.closest(".editSession");
  if(es){
    const i=Number(es.dataset.i),x=db.sessions[i];if(!x)return;
-   const dur=prompt("Duration in minutes:",String(Math.max(1,Math.round((x.end-x.start)/60000))));
-   if(dur===null)return;
-   const mins=Number(dur);
-   if(!Number.isFinite(mins)||mins<=0){alert("Invalid duration.");return}
-   x.end=x.start+Math.round(mins*60000);
+   const edited=promptSessionEdit(x);if(!edited)return;
+   applySessionMeta(x,edited);
+   x.start=edited.start;x.end=edited.end;
    save();render();return;
  }
  const ds=e.target.closest(".deleteSession");
@@ -1655,7 +1823,7 @@ $("file").addEventListener("change",e=>{
    try{
     const x=JSON.parse(r.result);
     if(!Array.isArray(x.categories)||!Array.isArray(x.sessions))throw new Error();
-    db=normalizeDb(x);ensureColors();ensureSubcategories();
+    db=normalizeDb(x);ensureColors();ensureSubcategories();ensureHolidays();
     clearTimeout(saveTimer);
     await flushSave();
     render();alert("Data imported.");
@@ -1666,7 +1834,7 @@ $("file").addEventListener("change",e=>{
 });
 $("wipe").addEventListener("click",()=>{
  if(confirm("Delete all sessions and categories?")){
-   db={categories:DEFAULT.slice(),sessions:[],active:null,colors:{},subcategories:{}};ensureColors();ensureSubcategories();save();render();tick();
+   db={categories:DEFAULT.slice(),sessions:[],active:null,colors:{},subcategories:{},holidays:[]};ensureColors();ensureSubcategories();ensureHolidays();save();render();tick();
  }
 });
 $("logout").addEventListener("click",async()=>{
@@ -1704,6 +1872,7 @@ async function bootApp(){
  ready=true;
  ensureColors();
  ensureSubcategories();
+ ensureHolidays();
  showApp();
  render();tick();
  setSaveStatus("Saved on server. Export is an optional local backup.");

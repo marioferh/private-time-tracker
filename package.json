@@ -1,0 +1,12 @@
+{
+  "name": "private-time-tracker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Personal time tracker (static + Docker server)",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
