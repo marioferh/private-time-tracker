@@ -26,7 +26,7 @@ cp .env.example .env
 
 # with Docker
 docker compose up -d --build
-# open http://SERVER_IP:3000
+# open http://SERVER_IP:3003
 
 # or without Docker (Node 20+)
 mkdir -p data
