@@ -12,5 +12,7 @@ services:
       - tracker_data:/data
     restart: unless-stopped
 
+# Fixed name so `cd docker/` vs repo root does not create an empty new volume.
 volumes:
   tracker_data:
+    name: private_tracker_data
