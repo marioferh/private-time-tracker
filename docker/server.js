@@ -76,6 +76,10 @@ function readDb() {
     }
     if (!raw.active) raw.active = null;
     if (!raw.colors || typeof raw.colors !== "object") raw.colors = {};
+    if (!Array.isArray(raw.holidays)) raw.holidays = [];
+    if (!raw.hiddenTags || typeof raw.hiddenTags !== "object" || Array.isArray(raw.hiddenTags)) {
+      raw.hiddenTags = {};
+    }
     if (raw.categories.length === 0) raw.categories = DEFAULT_CATEGORIES.slice();
     return normalizeSubcategories(raw);
   } catch (err) {
@@ -284,6 +288,11 @@ async function handleApi(req, res, pathname) {
       subcategories:
         x.subcategories && typeof x.subcategories === "object"
           ? x.subcategories
+          : {},
+      holidays: Array.isArray(x.holidays) ? x.holidays : [],
+      hiddenTags:
+        x.hiddenTags && typeof x.hiddenTags === "object" && !Array.isArray(x.hiddenTags)
+          ? x.hiddenTags
           : {},
     });
     if (db.categories.length === 0) db.categories = DEFAULT_CATEGORIES.slice();

@@ -190,8 +190,9 @@ button{font:inherit;border:0;border-radius:13px;padding:11px 14px;min-height:44p
     <button class="stat jump" type="button" data-jump="week"><div class="num" id="focusWeek">0m</div><div class="label">Week</div></button>
     <button class="stat jump" type="button" data-jump="month"><div class="num" id="focusMonth">0m</div><div class="label">Month</div></button>
   </div>
-  <div id="focusBulkWrap" hidden style="margin-top:10px">
-    <button class="secondary" id="focusEditAll" type="button" style="width:100%">Editar todos</button>
+  <div id="focusBulkWrap" hidden>
+    <p class="note" id="focusBulkNote" style="margin:8px 0 6px"></p>
+    <button class="primary" id="focusEditAll" type="button" style="width:100%">Editar todos</button>
   </div>
   <div id="vizPanel" hidden></div>
   <div id="classicViz">
@@ -787,12 +788,14 @@ function aggregateByWeekday(sessions,rangeStart,rangeEnd){
   let d=startOfDay(new Date(Math.max(x.start,rangeStart.getTime())));
   const last=endOfDay(new Date(Math.min(x.end,rangeEnd.getTime())));
   while(d<=last){
-   const dow=d.getDay();
-   const dayStart=d.getTime(),dayEnd=endOfDay(d).getTime();
-   const a=Math.max(x.start,rangeStart.getTime(),dayStart);
-   const b=Math.min(x.end,rangeEnd.getTime(),dayEnd);
-   const sec=Math.max(0,(b-a)/1000);
-   if(sec>0){map[dow]+=sec;total+=sec}
+   if(dayMatchesFilter(d)){
+    const dow=d.getDay();
+    const dayStart=d.getTime(),dayEnd=endOfDay(d).getTime();
+    const a=Math.max(x.start,rangeStart.getTime(),dayStart);
+    const b=Math.min(x.end,rangeEnd.getTime(),dayEnd);
+    const sec=Math.max(0,(b-a)/1000);
+    if(sec>0){map[dow]+=sec;total+=sec}
+   }
    d=new Date(d.getFullYear(),d.getMonth(),d.getDate()+1);
   }
  });
@@ -974,16 +977,28 @@ function renderCategories(){
  renderPickers();
 }
 
+function focusLabel(){
+ const parts=[];
+ if(selectedStatCat) parts.push(selectedStatCat);
+ if(selectedStatSub!==null) parts.push(subLabel(selectedStatSub));
+ if(selectedStatTag!==null) parts.push(tagLabel(selectedStatTag));
+ return parts.join(" · ");
+}
 function renderFocusStats(focus){
  const all=$("periodStatsAll"),box=$("periodStatsFocus"),bulk=$("focusBulkWrap");
  if(!focus){
-  all.hidden=false;box.hidden=true;if(bulk)bulk.hidden=true;return;
+  all.hidden=false;box.hidden=true;if(bulk){bulk.hidden=true;bulk.style.display="none"}
+  return;
  }
  all.hidden=true;box.hidden=false;
  if(bulk){
   const n=focusedSessionsInPeriod().length;
+  const label=focusLabel();
   bulk.hidden=false;
-  $("focusEditAll").textContent=n?`Editar todos (${n})`:"Editar todos";
+  bulk.style.display="";
+  const note=$("focusBulkNote");
+  if(note) note.textContent=label?`Foco: ${label}`:"";
+  $("focusEditAll").textContent=n?`Editar todos · ${label} (${n})`:`Editar todos · ${label}`;
   $("focusEditAll").disabled=!n;
  }
  const col=catColor(focus);
@@ -1605,16 +1620,20 @@ $("holToggle").addEventListener("click",()=>{
 $("addHol").addEventListener("click",()=>{
  const dk=$("holDate").value;
  if(!dk){alert("Choose a date.");return}
- setHoliday(dk,true);save();render();
+ setHoliday(dk,true);
+ if(currentPeriod()!=="day"&&dayFilter==="all") dayFilter="weekdays";
+ save();renderPeriod();renderHolidays();
 });
 $("toggleHolDay").addEventListener("click",()=>{
  const dk=dayKey(periodAnchor);
- setHoliday(dk,!isHoliday(periodAnchor));save();render();
+ setHoliday(dk,!isHoliday(periodAnchor));
+ if(currentPeriod()!=="day"&&dayFilter==="all") dayFilter="weekdays";
+ save();renderPeriod();renderHolidays();
 });
 $("focusEditAll").addEventListener("click",()=>{
  const list=focusedSessionsInPeriod();
  if(!list.length){alert("No sessions in this focus.");return}
- const label=[selectedStatCat,selectedStatSub!==null?subLabel(selectedStatSub):"",selectedStatTag!==null?tagLabel(selectedStatTag):""].filter(Boolean).join(" · ");
+ const label=focusLabel();
  if(!confirm(`¿Editar ${list.length} sesión(es) de ${label}?`))return;
  const meta=promptSessionMeta(list[0]);if(!meta)return;
  list.forEach(x=>applySessionMeta(x,meta));
@@ -1814,7 +1833,7 @@ document.addEventListener("click",e=>{
  }
  const dhol=e.target.closest(".deleteHol");
  if(dhol){
-   setHoliday(dhol.dataset.day,false);save();render();return;
+   setHoliday(dhol.dataset.day,false);save();renderPeriod();renderHolidays();return;
  }
  const sp=e.target.closest(".sub-pick");
  if(sp&&sp.dataset.sub!=null){
